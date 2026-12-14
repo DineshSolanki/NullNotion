@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#101310">
+  <meta name="description" content="NullNotion uses your database schema to annotate Java JPA entity fields in IntelliJ IDEA. Explore batch processing, Jakarta support, and the setup guide.">
+  <meta property="og:title" content="NullNotion — Database nullability for Java">
+  <meta property="og:description" content="Apply database-backed nullability annotations to Java JPA entities in IntelliJ IDEA.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://dineshsolanki.github.io/NullNotion/">
+  <meta property="og:image" content="https://dineshsolanki.github.io/NullNotion/social-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NullNotion shows how database columns become nullability annotations in a Java entity.">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>NullNotion — Database nullability for Java</title>
+  <link rel="canonical" href="https://dineshsolanki.github.io/NullNotion/">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#main" aria-label="NullNotion home"><span class="brand-mark" aria-hidden="true">N</span>NullNotion</a>
+      <nav aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#setup">Setup</a>
+        <a href="https://github.com/DineshSolanki/NullNotion">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <div class="shell hero-layout">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="signal" aria-hidden="true"></span> Java plugin for IntelliJ IDEA</p>
+          <h1 id="title">Your database <em>already knows.</em></h1>
+          <p class="lede">NullNotion reads your schema and applies matching nullability annotations to Java JPA entities, one file or a whole selection at a time.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="https://plugins.jetbrains.com/plugin/20902-nullnotion">JetBrains Marketplace <span aria-hidden="true">↗</span></a>
+            <a class="button button-secondary" href="#setup">See the setup <span aria-hidden="true">↓</span></a>
+          </div>
+          <p class="version-note">This guide previews the 1.4 update. Check the Marketplace for the version currently available.</p>
+        </div>
+        <figure class="demo" id="example">
+          <figcaption class="demo-bar">
+            <span><span class="file-icon" aria-hidden="true">J</span> Customer.java</span>
+            <span class="demo-caption">Interactive example</span>
+          </figcaption>
+          <div class="schema">
+            <div class="schema-caption"><span>Database schema</span><code>customer</code></div>
+            <dl>
+              <div><dt><code>email</code></dt><dd class="required">NOT NULL</dd></div>
+              <div><dt><code>display_name</code></dt><dd class="optional">NULL</dd></div>
+            </dl>
+          </div>
+          <div class="demo-tools" hidden>
+            <div class="toggle" role="group" aria-label="Example view">
+              <button type="button" aria-pressed="false" data-view="before">Before</button>
+              <button type="button" aria-pressed="true" data-view="after">After</button>
+            </div>
+            <button class="copy" type="button">Copy Java</button>
+          </div>
+          <pre class="code-block" aria-label="Java entity example" tabindex="0"><code id="example-code"><span class="syntax-type">@Entity</span>
+<span class="syntax-type">@Table</span>(name = <span class="syntax-string">"customer"</span>)
+<span class="syntax-keyword">class</span> Customer {
+    <span class="syntax-type">@Column</span>
+    <span class="syntax-insert">@NotNull</span>
+    <span class="syntax-keyword">private</span> String email;
+
+    <span class="syntax-type">@Column</span>(name = <span class="syntax-string">"display_name"</span>)
+    <span class="syntax-insert">@Nullable</span>
+    <span class="syntax-keyword">private</span> String displayName;
+}</code></pre>
+          <p class="demo-status" role="status">Two annotations added from column constraints.</p>
+        </figure>
+      </div>
+    </section>
+
+    <section class="compatibility" aria-label="Supported databases">
+      <div class="shell compatibility-inner">
+        <p>Database support</p>
+        <ul>
+          <li>PostgreSQL</li><li>MySQL</li><li>SQL Server</li><li>Oracle</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="shell section" id="features" aria-labelledby="features-title">
+      <div class="section-heading">
+        <p class="eyebrow">Features in 1.4</p>
+        <h2 id="features-title">From schema to source</h2>
+      </div>
+      <div class="feature-grid">
+        <article class="feature">
+          <div class="feature-symbol" aria-hidden="true">▤</div>
+          <h3>Annotate files in batches</h3>
+          <p>Select several entity files in the Project tool window. NullNotion processes them in the background with one database connection and reports the files it checked and the annotations it added.</p>
+        </article>
+        <article class="feature">
+          <div class="feature-symbol" aria-hidden="true">@</div>
+          <h3>Work with your Java stack</h3>
+          <p>Use Jakarta Persistence or <code>javax.persistence</code>. Choose JetBrains, JSpecify, or Spring annotations already on your project’s classpath.</p>
+        </article>
+        <article class="feature">
+          <div class="feature-symbol" aria-hidden="true">⌗</div>
+          <h3>Follow the mapped table</h3>
+          <p>Resolve the entity’s catalog, schema, and primary table. Apply known column nullability while preserving existing nullability annotations and skipping primitive fields.</p>
+        </article>
+        <article class="feature">
+          <div class="feature-symbol" aria-hidden="true">◈</div>
+          <h3>Configure each project</h3>
+          <p>Test your JDBC connection directly in Settings. NullNotion stores database passwords in IntelliJ Password Safe.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="setup" id="setup" aria-labelledby="setup-title">
+      <div class="shell setup-layout">
+        <div class="section-heading">
+          <p class="eyebrow">Quick start</p>
+          <h2 id="setup-title">Set up once. Run on demand.</h2>
+          <p>Version 1.4 targets IntelliJ IDEA 2025.3.6.2 through 2026.3.</p>
+          <a class="text-link" href="https://github.com/DineshSolanki/NullNotion/releases">Browse GitHub releases <span aria-hidden="true">↗</span></a>
+        </div>
+        <ol class="steps">
+          <li><div><h3>Install NullNotion</h3><p>Find it in <strong>Settings → Plugins → Marketplace</strong> or install an available plugin ZIP through <strong>Install Plugin from Disk</strong>.</p></div></li>
+          <li><div><h3>Set up the connection</h3><p>Open <strong>Settings → Tools → NullNotion</strong>, enter your JDBC URL and credentials, choose an annotation library, then click <strong>Test Connection</strong> and <strong>Apply</strong>.</p></div></li>
+          <li><div><h3>Apply Database Nullability</h3><p>Select Java entity files in the Project tool window and run the action from the context menu. You can also run it for one file from the editor. Review the resulting diff and use IntelliJ’s Undo to roll back edits per file.</p></div></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="shell section faq" aria-labelledby="faq-title">
+      <div class="section-heading"><h2 id="faq-title">Before you run it</h2></div>
+      <div class="questions">
+        <details>
+          <summary>Which fields does NullNotion annotate?</summary>
+          <p>It checks <code>@Column</code> fields and explicitly named <code>@JoinColumn</code> fields on the primary table. An unnamed <code>@Column</code> uses the Java field name. If you use a custom naming strategy, declare your database names explicitly.</p>
+        </details>
+        <details>
+          <summary>What database permissions are required?</summary>
+          <p>A read-only account with access to column metadata for the mapped tables is sufficient. NullNotion updates Java source in your project.</p>
+        </details>
+        <details>
+          <summary>What happens to my 1.3 settings?</summary>
+          <p>Existing project JDBC URLs and database types are retained. Check the authentication mode and re-enter your password once for IntelliJ Password Safe.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="#main"><span class="brand-mark" aria-hidden="true">N</span>NullNotion</a>
+      <div>
+        <a href="https://github.com/DineshSolanki/NullNotion">Source</a>
+        <a href="https://github.com/DineshSolanki/NullNotion/issues">Report an issue</a>
+        <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
