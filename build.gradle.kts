@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.abstractprogrammer"
-version = "1.4.0"
+version = "1.4.1"
 
 val minimumIde = "2025.3.6.2"
 val currentIde = "2026.3"

@@ -13,6 +13,12 @@
         Project tool window and choose <b>Apply Database Nullability</b>.</p>
     ]]></description>
     <change-notes><![CDATA[
+        <h3>1.4.1</h3>
+        <ul>
+            <li>Replaced deprecated IntelliJ read APIs with cancellable background reads for entity selection and mapping.</li>
+            <li>Updated the build to Gradle 9.9.4.</li>
+        </ul>
+        <h3>1.4.0</h3>
         <ul>
             <li>Supports IntelliJ IDEA 2025.3.6.2 through 2026.3.</li>
             <li>Processes multiple files with one connection and supports both Jakarta and javax entities.</li>
