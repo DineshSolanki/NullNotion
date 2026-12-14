@@ -57,7 +57,7 @@ public class ProcessNullNotionActionTest extends LightJavaCodeInsightFixtureTest
         action.actionPerformed(selectionEvent(null, ordinaryClass, entity));
 
         Notification notification = PlatformTestUtil.waitForFuture(notice, 10_000);
-        assertEquals("Set up a database connection to start applying annotations.", notification.getContent());
+        assertEquals("Set up a database connection to preview nullability changes.", notification.getContent());
     }
 
     private boolean presentationEnabled(VirtualFile editorFile, VirtualFile... selectedFiles) {

@@ -41,6 +41,24 @@ public record DatabaseConnection(DatabaseType type, String url, AuthenticationMo
             throw new IllegalStateException("JDBC driver unavailable for " + type, ex);
         }
         Properties properties = new Properties();
+        switch (type) {
+            case PostgreSQL -> {
+                properties.setProperty("connectTimeout", "10");
+                properties.setProperty("socketTimeout", "20");
+            }
+            case MySQL -> {
+                properties.setProperty("connectTimeout", "10000");
+                properties.setProperty("socketTimeout", "20000");
+            }
+            case MSSQL -> {
+                properties.setProperty("loginTimeout", "10");
+                properties.setProperty("socketTimeout", "20000");
+            }
+            case Oracle -> {
+                properties.setProperty("oracle.net.CONNECT_TIMEOUT", "10000");
+                properties.setProperty("oracle.jdbc.ReadTimeout", "20000");
+            }
+        }
         if (authentication == AuthenticationMode.USER || authentication == AuthenticationMode.USER_PASSWORD) {
             properties.setProperty("user", username);
             properties.setProperty("password", authentication == AuthenticationMode.USER_PASSWORD ? password : "");

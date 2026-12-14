@@ -15,8 +15,6 @@ import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiManager;
-import com.intellij.psi.SmartPointerManager;
-import com.intellij.psi.SmartPsiElementPointer;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -55,17 +53,18 @@ public class ProcessNullNotionAction extends AnAction {
         if (files.length == 0) {
             return;
         }
-        ReadAction.<List<SmartPsiElementPointer<PsiClass>>>nonBlocking(() -> {
+        ReadAction.<List<VirtualFile>>nonBlocking(() -> {
                     try {
-                        return selectedEntities(project, files).map(SmartPointerManager::createPointer).toList();
+                        return selectedEntities(project, files).map(entity -> entity.getContainingFile().getVirtualFile())
+                                .distinct().toList();
                     } catch (IndexNotReadyException ignored) {
                         return List.of();
                     }
                 })
                 .expireWith(project)
-                .finishOnUiThread(ModalityState.defaultModalityState(), entities -> {
-                    if (!entities.isEmpty()) {
-                        AnnotationHelper.processAnnotations(project, entities);
+                .finishOnUiThread(ModalityState.defaultModalityState(), entityFiles -> {
+                    if (!entityFiles.isEmpty()) {
+                        AnnotationHelper.processAnnotations(project, entityFiles);
                     }
                 })
                 .submit(AppExecutorUtil.getAppExecutorService());

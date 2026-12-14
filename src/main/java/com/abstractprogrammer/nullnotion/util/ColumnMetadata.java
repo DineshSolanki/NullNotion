@@ -12,15 +12,25 @@ import java.util.Map;
 import java.util.Objects;
 
 final class ColumnMetadata {
-    private record TableIdentity(String catalog, String schema, String name) {}
+    record TableIdentity(String catalog, String schema, String name) {
+        String displayName() {
+            return java.util.stream.Stream.of(catalog, schema, name)
+                    .filter(part -> part != null && !part.isEmpty())
+                    .collect(java.util.stream.Collectors.joining("."));
+        }
+    }
+
+    record TableColumns(TableIdentity identity, Map<String, Boolean> columns) {}
+
+    static final class AmbiguousTableException extends SQLException {}
 
     private ColumnMetadata() {}
 
-    static Map<String, Boolean> read(Connection connection, EntityMapping.Table table, ProgressIndicator indicator)
+    static TableColumns inspect(Connection connection, EntityMapping.Table table, ProgressIndicator indicator)
             throws SQLException {
         DatabaseMetaData metadata = connection.getMetaData();
         String catalog = table.catalog().isEmpty() ? emptyToNull(connection.getCatalog()) : identifier(metadata, table.catalog());
-        String schema = table.schema().isEmpty() ? emptyToNull(connection.getSchema()) : identifier(metadata, table.schema());
+        String schema = table.schema().isEmpty() ? emptyToNull(DatabaseHelper.currentSchema(connection)) : identifier(metadata, table.schema());
         String name = identifier(metadata, table.name());
         String escape = metadata.getSearchStringEscape();
         Map<String, Boolean> nullability = new HashMap<>();
@@ -35,16 +45,18 @@ final class ColumnMetadata {
                     continue;
                 }
                 if (identity != null && !Objects.equals(identity, candidate)) {
-                    throw new SQLException("Table name is ambiguous");
+                    throw new AmbiguousTableException();
                 }
                 identity = candidate;
                 int nullable = columns.getInt("NULLABLE");
                 if (!columns.wasNull() && (nullable == DatabaseMetaData.columnNullable || nullable == DatabaseMetaData.columnNoNulls)) {
                     nullability.put(columns.getString("COLUMN_NAME"), nullable == DatabaseMetaData.columnNullable);
+                } else {
+                    nullability.put(columns.getString("COLUMN_NAME"), null);
                 }
             }
         }
-        return nullability;
+        return new TableColumns(identity, nullability);
     }
 
     static String identifier(DatabaseMetaData metadata, String name) throws SQLException {

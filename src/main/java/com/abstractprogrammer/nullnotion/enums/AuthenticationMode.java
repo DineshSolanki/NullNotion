@@ -18,7 +18,7 @@ public enum AuthenticationMode {
 
     @Override
     public String toString() {
-        return name;
+        return this == OS_CREDENTIALS ? "Driver-managed authentication" : name;
     }
 
     public static AuthenticationMode fromString(String name) {

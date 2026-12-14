@@ -3,6 +3,7 @@ package com.abstractprogrammer.nullnotion.service;
 import com.abstractprogrammer.nullnotion.enums.AnnotationStyle;
 import com.abstractprogrammer.nullnotion.enums.AuthenticationMode;
 import com.abstractprogrammer.nullnotion.enums.DatabaseType;
+import com.abstractprogrammer.nullnotion.enums.NamingStrategy;
 import com.abstractprogrammer.nullnotion.model.DatabaseConnection;
 import com.intellij.credentialStore.CredentialAttributes;
 import com.intellij.ide.passwordSafe.PasswordSafe;
@@ -22,6 +23,7 @@ import java.util.Objects;
 public final class ConnectionSettings implements PersistentStateComponent<ConnectionSettings.State> {
     private final Project project;
     private volatile State state = new State();
+    private volatile long revision;
 
     public ConnectionSettings(Project project) {
         this.project = project;
@@ -37,9 +39,18 @@ public final class ConnectionSettings implements PersistentStateComponent<Connec
         public AuthenticationMode authentication;
         public String username;
         public AnnotationStyle annotationStyle;
+        public NamingStrategy namingStrategy;
     }
 
-    public record Configuration(DatabaseConnection connection, AnnotationStyle annotationStyle) {}
+    public record Configuration(DatabaseConnection connection, AnnotationStyle annotationStyle, NamingStrategy namingStrategy) {
+        public Configuration(DatabaseConnection connection, AnnotationStyle annotationStyle) {
+            this(connection, annotationStyle, NamingStrategy.EXACT);
+        }
+    }
+
+    public long revision() {
+        return revision;
+    }
 
     public Configuration configuration() {
         State saved = state;
@@ -57,7 +68,8 @@ public final class ConnectionSettings implements PersistentStateComponent<Connec
         mode = Objects.requireNonNullElse(mode, url.isBlank() ? AuthenticationMode.USER_PASSWORD : AuthenticationMode.NONE);
         AnnotationStyle style = Objects.requireNonNullElse(saved.annotationStyle,
                 url.isBlank() ? AnnotationStyle.JETBRAINS : AnnotationStyle.SPRING);
-        return new Configuration(new DatabaseConnection(type, url, mode, username), style);
+        return new Configuration(new DatabaseConnection(type, url, mode, username), style,
+                Objects.requireNonNullElse(saved.namingStrategy, NamingStrategy.EXACT));
     }
 
     // Password Safe access can block. Call this from a background task.
@@ -87,7 +99,9 @@ public final class ConnectionSettings implements PersistentStateComponent<Connec
         updated.authentication = next.authentication();
         updated.username = next.username();
         updated.annotationStyle = configuration.annotationStyle();
+        updated.namingStrategy = configuration.namingStrategy();
         state = updated;
+        revision++;
     }
 
     private CredentialAttributes credentials(DatabaseConnection connection) {
@@ -104,5 +118,6 @@ public final class ConnectionSettings implements PersistentStateComponent<Connec
     @Override
     public void loadState(@NotNull State state) {
         this.state = state;
+        revision++;
     }
 }
