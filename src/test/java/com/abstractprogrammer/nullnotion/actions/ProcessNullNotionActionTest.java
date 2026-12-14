@@ -1,8 +1,9 @@
 package com.abstractprogrammer.nullnotion.actions;
 
+import com.intellij.openapi.actionSystem.ActionUiKind;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
-import com.intellij.openapi.actionSystem.DataContext;
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
 
@@ -34,19 +35,14 @@ public class ProcessNullNotionActionTest extends LightJavaCodeInsightFixtureTest
     }
 
     private boolean presentationEnabled(VirtualFile editorFile, VirtualFile... selectedFiles) {
-        DataContext context = dataId -> {
-            if (CommonDataKeys.PROJECT.is(dataId)) {
-                return getProject();
-            }
-            if (CommonDataKeys.VIRTUAL_FILE.is(dataId)) {
-                return editorFile;
-            }
-            if (CommonDataKeys.VIRTUAL_FILE_ARRAY.is(dataId)) {
-                return selectedFiles.length == 0 ? null : selectedFiles;
-            }
-            return null;
-        };
-        AnActionEvent event = AnActionEvent.createFromAnAction(action, null, "test", context);
+        var context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, getProject());
+        if (editorFile != null) {
+            context.add(CommonDataKeys.VIRTUAL_FILE, editorFile);
+        }
+        if (selectedFiles.length > 0) {
+            context.add(CommonDataKeys.VIRTUAL_FILE_ARRAY, selectedFiles);
+        }
+        AnActionEvent event = AnActionEvent.createEvent(action, context.build(), null, "test", ActionUiKind.NONE, null);
         action.update(event);
         return event.getPresentation().isEnabledAndVisible();
     }

@@ -1,70 +1,76 @@
-# NullNotion IntelliJ Plugin
-![Lines of code](https://sloc.xyz/github/DineshSolanki/NullNotion)
+# NullNotion
 
-NullNotion is your ultimate companion in IntelliJ that automagically annotates fields in your entity classes with `@NonNull` or `@Nullable` based on their database constraints. No more tedious manual annotations!
+NullNotion is an IntelliJ IDEA plugin that reads your database schema and applies matching nullability annotations to Java JPA entity fields.
 
-## Installation
+[Project website and interactive demo](https://dineshsolanki.github.io/NullNotion/) · [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/20902-nullnotion) · [GitHub releases](https://github.com/DineshSolanki/NullNotion/releases)
 
-[![Get NullNotion from the JetBrains Plugin Marketplace](https://camo.githubusercontent.com/d1e8ac9d3ba6c06ad1d03019aae5e2c7e8d85245f0f38f1bfbd5ecdc6cee0e58/68747470733a2f2f63646e2e6a7364656c6976722e6e65742f67682f596969477578696e672f5472616e736c6174696f6e506c7567696e406d61737465722f696d616765732f696e7374616c6c6174696f6e5f627574746f6e2e737667)](https://plugins.jetbrains.com/plugin/20902-nullnotion)
+[![NullNotion website preview showing database constraints beside the annotated Java entity](https://dineshsolanki.github.io/NullNotion/social-preview.jpg)](https://dineshsolanki.github.io/NullNotion/#example)
 
-- **Installing from the plugin repository within the IDE:**
-    - Go to <kbd>Preferences(Settings)</kbd> > <kbd>Plugins</kbd> > <kbd>Marketplace</kbd>.
-    - Search for <b>"NullNotion"</b> and install the plugin.
+## What’s in 1.4
 
-- **Installing manually:**
-    - Download the plugin package from [GitHub Releases][gh:releases] or the [JetBrains Plugin Repository][plugin-versions].
-    - Go to <kbd>Preferences(Settings)</kbd> > <kbd>Plugins</kbd> > <kbd>⚙️</kbd> > <kbd>Install plugin from disk...</kbd>.
-    - Select the downloaded plugin package and install (no need to unzip).
+- **Batch processing.** Select multiple Java entity files and annotate them using one database connection. The notification shows how many files were checked and how many annotations were added.
+- **Jakarta and legacy JPA.** Works with `jakarta.persistence` and `javax.persistence` entities.
+- **Annotation library choice.** Use JetBrains, JSpecify, or Spring annotations already on your project’s classpath.
+- **Project-level setup.** Test the JDBC connection in Settings and save the database password in IntelliJ Password Safe.
 
-## Features
+| Supported databases | IntelliJ IDEA for 1.4 |
+| --- | --- |
+| PostgreSQL, MySQL, SQL Server, Oracle | 2025.3.6.2 through 2026.3 |
 
-* 🎯 Automatically annotates fields in an entity class with `@NonNull` or `@Nullable` based on database constraints.
-* 🛡️ Supports MSSQL, MySQL, PostgreSQL, and Oracle database types.
-* 📂 Saves database connection information for each project.
+For example, if the database declares `email` as `NOT NULL` and allows `display_name` to be null, NullNotion adds these JetBrains annotations.
 
-## How to Use
+```java
+@Entity
+@Table(name = "customer")
+class Customer {
+    @Column
+    @NotNull
+    private String email;
 
-1. Install the NullNotion plugin from the [JetBrains Plugin Marketplace](https://plugins.jetbrains.com/plugin/20902-nullnotion).
-2. Select one or more Java files containing `@Entity` classes annotated with `@Table` in the Project tool window, then right-click the selection. For a single file, you can also right-click inside the editor.
-3. Choose "Process NullNotion" from the menu.
-4. On the first run of each project, you will be asked to select a database type and enter the connection string for the database.
-5. The plugin runs in the background and reports how many eligible files it processed.
+    @Column(name = "display_name")
+    @Nullable
+    private String displayName;
+}
+```
 
-## Benefits
+## Install
 
-- 🚀 Provides the developer with IDE static analysis hints on potential NPE problems.
-- ⏱️ Saves time and effort in manually annotating fields with `@NonNull` or `@Nullable`.
-- 🎭 Works in the background, allowing you to continue working while it processes.
-- 🌱 Ideal for Spring Boot projects.
+Open **Settings → Plugins → Marketplace** and search for **NullNotion**. To install a downloaded or locally built ZIP, use **Settings → Plugins → ⚙ → Install Plugin from Disk**. This README describes 1.4. The Marketplace and GitHub releases show which versions are publicly available.
 
-## Screenshots
+## Set up and run
 
-![Screenshot 1](https://user-images.githubusercontent.com/15937452/216801786-edb05d1e-79de-4fa3-9d68-7628fff94146.png)
-![Screenshot 2](https://user-images.githubusercontent.com/15937452/216801839-ca2ad078-aa46-41fa-bd68-380cb41aefc7.png)
+1. Open **Settings → Tools → NullNotion** in the project you want to annotate.
+2. Select PostgreSQL, MySQL, SQL Server, or Oracle. Enter the JDBC URL and choose the authentication method. Use the username and password fields for credentials. NullNotion stores passwords in IntelliJ Password Safe.
+3. Choose the annotation library already on the project’s classpath. NullNotion supports JetBrains `@Nullable` and `@NotNull`, plus JSpecify and Spring `@Nullable` and `@NonNull`.
+4. Click **Test Connection**, then **Apply** or **OK**.
+5. Select one or more entity files in the Project tool window and choose **Apply Database Nullability** from the context menu. You can also run it from the editor context menu for one file.
 
-## Support Us
+The action reads database metadata and edits Java source. The completion notification counts checked files and added annotations. Use IntelliJ’s **Undo** to roll back edits per file.
 
-You can support us in various ways:
+## Mapping rules
 
-* ⭐ Star this project on GitHub.
-* 🔄 Share this plugin with your friends and colleagues.
-* 🌟 Rate this plugin on the [JetBrains Plugin Repository](https://plugins.jetbrains.com/plugin/20902-nullnotion).
-* 🐞 Make pull requests to improve the plugin.
-* 🚩 Report bugs if you encounter any.
-* 💡 Share your ideas with us.
-* 💖 Become a [sponsor](https://github.com/sponsors/DineshSolanki) to help further development.
+- NullNotion uses `@Table` when supplied and falls back to the entity name or Java class name. It uses the connection’s current catalog and schema unless the entity maps to a specific catalog or schema.
+- It checks fields with `@Column` and fields with an explicitly named `@JoinColumn` on the primary table. An unnamed `@Column` uses the Java field name. For projects with a custom naming strategy, supply the database names explicitly.
+- It preserves existing field nullability, skips Java primitives, and applies annotations only when the database reports known nullability and the library resolves in the project.
+- The connection must be able to read column metadata for the relevant tables. A read-only database account is sufficient.
 
-## Contribution
+**Upgrading from 1.3:** Existing project JDBC URLs and database types are retained. Check the authentication mode and re-enter the password once to save it in Password Safe. Version 1.3 could store credentials in application settings XML. If that file or a credential-bearing JDBC URL was shared, rotate the exposed credential.
 
-We welcome contributions to NullNotion! If you want to contribute, please fork the repository, make your changes, and submit a pull request.
+## Build and verify
 
-## License
+Use JDK 21 and the Gradle wrapper. On Windows use `gradlew.bat` in place of `sh ./gradlew`.
 
-NullNotion is open-source software licensed under the [GPL-3 License](https://opensource.org/licenses/GPL-3.0).
+```sh
+sh ./gradlew test buildPlugin verifyPluginStructure
+sh ./gradlew verifyPlugin
+```
 
-Development powered by [JetBrains](https://www.jetbrains.com/?from=NullNotion).
----
-[![https://www.jetbrains.com/?from=NullNotion](https://resources.jetbrains.com/storage/products/company/brand/logos/jb_beam.svg)](https://www.jetbrains.com/?from=NullNotion)
+The installable ZIP is in `build/distributions`. Run `sh ./gradlew runIde` to open a separate test IDE. To use a local IDE installation, pass `-PlocalIdePath=/path/to/idea` and run Gradle with the JDK required by that IDE.
 
+## Marketplace releases
 
-Let NullNotion enhance your IntelliJ experience! 🚀✨
+GitHub Actions tests and packages the plugin for pull requests and pushes to `master`. To release a new version, update the version in `build.gradle.kts` and push its matching `vX.Y.Z` tag on `master`. The tag workflow checks IDE compatibility and uploads the verified ZIP with the repository’s `PUBLISH_TOKEN` secret. JetBrains reviews the update before making it available.
+
+For a bug report, include your IntelliJ IDEA and plugin versions, database type, and an example entity with sensitive values removed. [Open an issue](https://github.com/DineshSolanki/NullNotion/issues)
+
+NullNotion is licensed under [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html).

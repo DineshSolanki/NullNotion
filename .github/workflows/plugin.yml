@@ -1,0 +1,67 @@
+name: NullNotion CI and release
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check release source
+        if: github.ref_type == 'tag'
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::Release tags must point to a commit on master."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Test and package
+        run: sh ./gradlew test buildPlugin verifyPluginStructure --console=plain
+
+      - name: Verify release compatibility and version
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! -f "build/distributions/NullNotion-$version.zip" ]]; then
+            echo "::error::Release tag $GITHUB_REF_NAME does not match the plugin ZIP version."
+            exit 1
+          fi
+          sh ./gradlew verifyPlugin --console=plain
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NullNotion-plugin
+          path: build/distributions/NullNotion-*.zip
+          if-no-files-found: error
+
+      - name: Publish to JetBrains Marketplace
+        if: github.ref_type == 'tag'
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          if [[ -z "$PUBLISH_TOKEN" ]]; then
+            echo "::error::The PUBLISH_TOKEN repository secret is required."
+            exit 1
+          fi
+          sh ./gradlew publishPlugin --console=plain

@@ -1,237 +1,249 @@
 package com.abstractprogrammer.nullnotion.util;
 
-import com.abstractprogrammer.nullnotion.model.DatabaseConnection;
+import com.abstractprogrammer.nullnotion.configurable.SettingsConfigurable;
+import com.abstractprogrammer.nullnotion.enums.AnnotationStyle;
+import com.abstractprogrammer.nullnotion.service.ConnectionSettings;
+import com.abstractprogrammer.nullnotion.service.ConnectionSettings.Configuration;
+import com.intellij.codeInsight.NullableNotNullManager;
+import com.intellij.notification.Notification;
+import com.intellij.notification.NotificationAction;
 import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.command.WriteCommandAction;
-import com.intellij.openapi.diagnostic.Logger;
-import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.options.ShowSettingsUtil;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.ui.Messages;
+import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
-import com.intellij.psi.PsiAnnotationMemberValue;
 import com.intellij.psi.PsiClass;
-import com.intellij.psi.PsiDocumentManager;
-import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiField;
-import com.intellij.psi.PsiJavaFile;
-import com.intellij.psi.PsiLiteralExpression;
+import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiModifierList;
-import com.intellij.psi.PsiReferenceExpression;
+import com.intellij.psi.PsiPrimitiveType;
 import com.intellij.psi.SmartPsiElementPointer;
 import com.intellij.psi.codeStyle.JavaCodeStyleManager;
 import org.jetbrains.annotations.NotNull;
 
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
 
+public final class AnnotationHelper {
+    record EditResult(int added, int missingDependencies) {}
+    private record MappedEntity(EntityMapping.Table table, List<String> columns) {}
 
-public class AnnotationHelper {
-    private static final Logger LOG = Logger.getInstance(AnnotationHelper.class);
-    private static final String ENTITY_ANNOTATION = "javax.persistence.Entity";
-    private static final String COLUMN_ANNOTATION = "javax.persistence.Column";
-    private static final String TABLE_ANNOTATION = "javax.persistence.Table";
-    private static final String JOIN_COLUMN_ANNOTATION = "javax.persistence.JoinColumn";
-    private static final String NULLABLE_ANNOTATION = "org.springframework.lang.Nullable";
-    private static final String NON_NULL_ANNOTATION = "org.springframework.lang.NonNull";
+    private AnnotationHelper() {}
 
-    public static boolean isEntity(PsiClass psiClass) {
-        return psiClass.hasAnnotation(ENTITY_ANNOTATION);
+    public static boolean isEntity(PsiClass candidate) {
+        return EntityMapping.isEntity(candidate);
     }
 
-    public void processAnnotations(Project project, List<SmartPsiElementPointer<PsiClass>> entities) {
-        Optional<DatabaseConnection> connectionProperties = DatabaseHelper.getConnectionProperties(project);
-        if (connectionProperties.isEmpty()) {
-            Messages.showErrorDialog(project, "No database connection properties found", "Connection Error");
+    public static void processAnnotations(Project project, List<SmartPsiElementPointer<PsiClass>> entities) {
+        ConnectionSettings settings = ConnectionSettings.getInstance(project);
+        Configuration configuration = settings.configuration();
+        String error = configuration.connection().validationError();
+        if (error != null) {
+            notifyUser(project, configuration.connection().url().isBlank()
+                    ? "Set up a database connection to start applying annotations." : error, NotificationType.WARNING, true);
             return;
         }
-        DatabaseConnection databaseConnection = connectionProperties.get();
-        ProgressManager.getInstance().run(new Task.Backgroundable(project, "Processing null notion annotations", true) {
-            private int processedFiles;
-            private String connectionError;
+
+        ProgressManager.getInstance().run(new Task.Backgroundable(project, "Applying Database Nullability", true) {
+            private int updated;
+            private int checked;
+            private int added;
+            private int missingDependencies;
+            private int unavailable;
+            private String failure;
 
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
+                indicator.setIndeterminate(true);
                 indicator.setText("Connecting to the database");
-                try {
-                    Optional<Connection> connectionOptional = DatabaseHelper.getDatabaseDriver(project, databaseConnection);
-                    if (connectionOptional.isEmpty()) {
-                        connectionError = "Could not create connection";
-                        return;
+                try (Connection connection = configuration.connection().open(settings.password(configuration.connection()))) {
+                    indicator.checkCanceled();
+                    indicator.setIndeterminate(false);
+                    for (int index = 0; index < entities.size(); index++) {
+                        indicator.checkCanceled();
+                        indicator.setText("Checking Java file %d of %d".formatted(index + 1, entities.size()));
+                        processFile(entities.get(index), connection, indicator);
+                        indicator.setFraction((index + 1.0) / entities.size());
                     }
-                    try (Connection connection = connectionOptional.get()) {
-                        DatabaseMetaData metaData = connection.getMetaData();
-                        indicator.setIndeterminate(false);
-                        for (int index = 0; index < entities.size(); index++) {
-                            indicator.checkCanceled();
-                            indicator.setText(String.format("Processing file %d of %d", index + 1, entities.size()));
-                            processFile(entities.get(index), metaData, indicator);
-                            indicator.setFraction((index + 1.0) / entities.size());
-                        }
-                    }
-                } catch (IllegalArgumentException | SQLException ex) {
-                    LOG.warn("NullNotion database processing stopped", ex);
-                    connectionError = ex.toString();
+                } catch (SQLException | IllegalArgumentException | IllegalStateException ex) {
+                    failure = DatabaseHelper.describeFailure(ex);
                 }
             }
 
-            private void processFile(SmartPsiElementPointer<PsiClass> entity, DatabaseMetaData metaData,
-                                     ProgressIndicator indicator) {
-                String tableName = ReadAction.compute(() -> {
-                    PsiClass selectedClass = entity.getElement();
-                    return selectedClass == null || DumbService.isDumb(project) || !isEntity(selectedClass)
-                            ? null : getNameFromAnnotation(selectedClass.getAnnotation(TABLE_ANNOTATION));
-                });
-                if (tableName == null) {
+            private void processFile(SmartPsiElementPointer<PsiClass> entity, Connection connection, ProgressIndicator indicator) {
+                MappedEntity mapping = ReadAction.compute(() -> readMapping(project, entity));
+                if (mapping == null) {
+                    unavailable++;
+                    return;
+                }
+                if (mapping.columns().isEmpty()) {
+                    checked++;
                     return;
                 }
 
-                Map<String, String> columnInfo;
+                Map<String, Boolean> columns;
+                Map<String, Boolean> byDeclaredName = new HashMap<>();
                 try {
-                    columnInfo = readColumns(metaData, tableName, indicator);
+                    columns = ColumnMetadata.read(connection, mapping.table(), indicator);
+                    DatabaseMetaData metadata = connection.getMetaData();
+                    for (String column : mapping.columns()) {
+                        String name = ColumnMetadata.identifier(metadata, column);
+                        if (columns.containsKey(name)) {
+                            byDeclaredName.put(column, columns.get(name));
+                        }
+                    }
                 } catch (SQLException ex) {
-                    LOG.warn("Could not read columns for table " + tableName, ex);
+                    unavailable++;
                     return;
                 }
+                if (byDeclaredName.isEmpty()) {
+                    unavailable++;
+                    return;
+                }
+
                 indicator.checkCanceled();
                 ApplicationManager.getApplication().invokeAndWait(() -> {
                     if (project.isDisposed() || indicator.isCanceled() || DumbService.isDumb(project)) {
+                        unavailable++;
                         return;
                     }
-                    WriteCommandAction.writeCommandAction(project).withName("Process NullNotion").run(() -> {
-                        PsiClass selectedClass = entity.getElement();
-                        if (selectedClass != null && selectedClass.getContainingFile() instanceof PsiJavaFile
-                                && selectedClass.getContainingFile().isWritable() && isEntity(selectedClass)
-                                && tableName.equals(getNameFromAnnotation(selectedClass.getAnnotation(TABLE_ANNOTATION)))) {
-                            applyAnnotations(project, selectedClass, columnInfo);
-                            saveDocument(project, (PsiJavaFile) selectedClass.getContainingFile());
-                            processedFiles++;
+                    WriteCommandAction.writeCommandAction(project).withName("Apply Database Nullability").run(() -> {
+                        PsiClass current = entity.getElement();
+                        if (current == null || !current.getContainingFile().isWritable() || !isEntity(current)
+                                || !mapping.table().equals(EntityMapping.table(current))) {
+                            unavailable++;
+                            return;
+                        }
+                        EditResult result = applyAnnotations(current, byDeclaredName, configuration.annotationStyle());
+                        checked++;
+                        missingDependencies += result.missingDependencies();
+                        if (result.added() > 0) {
+                            added += result.added();
+                            updated++;
                         }
                     });
                 }, indicator.getModalityState());
             }
 
+            private String summary() {
+                String summary = "Checked %d of %d Java files. Added %d annotations in %d files."
+                        .formatted(checked, entities.size(), added, updated);
+                if (unavailable > 0) {
+                    summary += " Skipped %d files with unavailable column metadata or files that could no longer be edited."
+                            .formatted(unavailable);
+                }
+                if (missingDependencies > 0) {
+                    summary += " Add the selected annotation library to the project, or choose an installed library in Settings.";
+                }
+                return summary;
+            }
+
             @Override
             public void onSuccess() {
-                if (project.isDisposed()) {
-                    return;
+                if (failure != null) {
+                    notifyUser(project, failure + " " + summary(), NotificationType.ERROR, true);
+                } else {
+                    notifyUser(project, summary(), unavailable > 0 || missingDependencies > 0
+                            ? NotificationType.WARNING : NotificationType.INFORMATION, missingDependencies > 0);
                 }
-                String summary = String.format("Processed %d of %d eligible Java files.", processedFiles, entities.size());
-                if (connectionError != null) {
-                    Messages.showErrorDialog(project, summary + "\n" + connectionError, "NullNotion Database Error");
-                    return;
-                }
-                NotificationType type = processedFiles == entities.size() ? NotificationType.INFORMATION : NotificationType.WARNING;
-                NotificationGroupManager.getInstance().getNotificationGroup("NullNotion")
-                        .createNotification("NullNotion", summary, type)
-                        .notify(project);
+            }
+
+            @Override
+            public void onCancel() {
+                notifyUser(project, "Processing canceled. " + summary(), NotificationType.INFORMATION, false);
             }
         });
     }
 
-    /**
-     * Synchronizes pending PSI edits with the editor document.
-     */
-    private static void saveDocument(Project project, PsiJavaFile psiJavaFile) {
-        PsiDocumentManager psiDocumentManager = PsiDocumentManager.getInstance(project);
-        Document document = psiDocumentManager.getDocument(psiJavaFile);
-        if (document != null && psiDocumentManager.isDocumentBlockedByPsi(document)) {
-            psiDocumentManager.doPostponedOperationsAndUnblockDocument(document);
-            psiDocumentManager.commitDocument(document);
+    private static MappedEntity readMapping(Project project, SmartPsiElementPointer<PsiClass> entity) {
+        PsiClass selected = entity.getElement();
+        if (selected == null || DumbService.isDumb(project) || !isEntity(selected)) {
+            return null;
         }
-    }
-
-    private static Map<String, String> readColumns(DatabaseMetaData metaData, String tableName,
-                                                   ProgressIndicator indicator) throws SQLException {
-        Map<String, String> columnInfo = new HashMap<>();
-        try (ResultSet resultSet = metaData.getColumns(null, null, tableName, null)) {
-            while (resultSet.next()) {
-                indicator.checkCanceled();
-                String columnName = resultSet.getString("COLUMN_NAME");
-                String isNullable = resultSet.getString("IS_NULLABLE");
-                columnInfo.put(columnName, isNullable);
+        EntityMapping.Table table = EntityMapping.table(selected);
+        if (table == null) {
+            return null;
+        }
+        List<String> columns = new ArrayList<>();
+        for (PsiField field : selected.getFields()) {
+            String column = EntityMapping.column(field, selected);
+            if (!column.isEmpty() && isReferenceField(field)) {
+                columns.add(column);
             }
         }
-        return columnInfo;
+        return new MappedEntity(table, columns);
     }
 
-    private static void applyAnnotations(Project project, PsiClass selectedClass, Map<String, String> columnInfo) {
+    static EditResult applyAnnotations(PsiClass selected, Map<String, Boolean> columns, AnnotationStyle style) {
+        Project project = selected.getProject();
+        NullableNotNullManager nullability = NullableNotNullManager.getInstance(project);
+        Set<String> existing = new HashSet<>(nullability.getNullables());
+        existing.addAll(nullability.getNotNulls());
+        for (AnnotationStyle known : AnnotationStyle.values()) {
+            existing.add(known.annotation(true));
+            existing.add(known.annotation(false));
+        }
+        JavaPsiFacade java = JavaPsiFacade.getInstance(project);
         JavaCodeStyleManager codeStyle = JavaCodeStyleManager.getInstance(project);
-        for (PsiField field : selectedClass.getFields()) {
-            if (!field.hasAnnotation(COLUMN_ANNOTATION) && !field.hasAnnotation(JOIN_COLUMN_ANNOTATION)) {
+        int added = 0;
+        int missing = 0;
+        for (PsiField field : selected.getFields()) {
+            Boolean allowsNull = columns.get(EntityMapping.column(field, selected));
+            PsiModifierList modifiers = field.getModifierList();
+            if (allowsNull == null || modifiers == null || !isReferenceField(field)
+                    || hasNullability(modifiers.getAnnotations(), existing) || hasNullability(field.getType().getAnnotations(), existing)) {
                 continue;
             }
-            String fieldName = getFieldName(field);
-            if (columnInfo.containsKey(fieldName)) {
-                String annotation = "NO".equals(columnInfo.get(fieldName)) ? NON_NULL_ANNOTATION : NULLABLE_ANNOTATION;
-                PsiModifierList modifierList = field.getModifierList();
-                if (modifierList != null && !modifierList.hasAnnotation(annotation)) {
-                    codeStyle.shortenClassReferences(modifierList.addAnnotation(annotation));
-                }
+            String annotation = style.annotation(allowsNull);
+            if (java.findClass(annotation, field.getResolveScope()) == null) {
+                missing++;
+            } else {
+                codeStyle.shortenClassReferences(modifiers.addAnnotation(annotation));
+                added++;
             }
         }
+        return new EditResult(added, missing);
     }
 
-    /**
-     * gets the name of the field from the annotation
-     *
-     * @param field the field to get the name from
-     * @return the name of the field
-     */
-    private static String getFieldName(@NotNull PsiField field) {
-        String fieldName = field.getName();
-        PsiAnnotation fieldAnnotation = field.getAnnotation(COLUMN_ANNOTATION);
-        if (fieldAnnotation != null) {
-            fieldName = getNameFromAnnotation(fieldAnnotation);
-        } else {
-            fieldAnnotation = field.getAnnotation(JOIN_COLUMN_ANNOTATION);
-            if (fieldAnnotation != null) {
-                fieldName = getNameFromAnnotation(fieldAnnotation);
+    private static boolean isReferenceField(PsiField field) {
+        return !(field.getType() instanceof PsiPrimitiveType) && !field.hasModifierProperty(PsiModifier.STATIC)
+                && !field.hasModifierProperty(PsiModifier.TRANSIENT);
+    }
+
+    private static boolean hasNullability(PsiAnnotation[] annotations, Set<String> existing) {
+        for (PsiAnnotation annotation : annotations) {
+            if (existing.contains(annotation.getQualifiedName())) {
+                return true;
             }
         }
-        return fieldName;
+        return false;
     }
 
-    /**
-     * Extracts the name attribute from the annotation
-     *
-     * @param annotation the annotation to extract the name from
-     * @return the name attribute value
-     */
-    private static String getNameFromAnnotation(PsiAnnotation annotation) {
-        String stringValue = "";
-        if (annotation != null) {
-            PsiAnnotationMemberValue nameValuePair = annotation.findDeclaredAttributeValue("name");
-            if (nameValuePair != null) {
-                //check if it's a literal
-                if (nameValuePair instanceof PsiLiteralExpression) {
-                    Object value = ((PsiLiteralExpression) nameValuePair).getValue();
-                    if (value != null) {
-                        stringValue = value.toString();
-                    }
-                }
-                //or reference to a constant
-                else if (nameValuePair instanceof PsiReferenceExpression) {
-                    PsiElement qualifier = ((PsiReferenceExpression) nameValuePair).getQualifier();
-                    if (qualifier != null) {
-                        stringValue = qualifier.getText();
-                    }
-                }
-            }
+    private static void notifyUser(Project project, String message, NotificationType type, boolean openSettings) {
+        if (project.isDisposed()) {
+            return;
         }
-        return stringValue.replaceAll("\"", "");
+        Notification notification = NotificationGroupManager.getInstance().getNotificationGroup("NullNotion")
+                .createNotification("NullNotion", message, type);
+        if (openSettings) {
+            notification.addAction(NotificationAction.createSimple("Open Settings",
+                    () -> ShowSettingsUtil.getInstance().showSettingsDialog(project, SettingsConfigurable.class)));
+        }
+        notification.notify(project);
     }
-
 }

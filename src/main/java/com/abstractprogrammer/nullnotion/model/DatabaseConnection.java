@@ -6,122 +6,45 @@ import com.abstractprogrammer.nullnotion.enums.DatabaseType;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.Properties;
+import java.util.regex.Pattern;
 
-public class DatabaseConnection {
-    private String connectionString;
-    private DatabaseType databaseType;
-    private String host;
-    private String port;
-    private AuthenticationMode authenticationMode;
-    private String username;
-    private String password;
-    private String databaseName;
+public record DatabaseConnection(DatabaseType type, String url, AuthenticationMode authentication, String username) {
+    private static final Pattern EMBEDDED_CREDENTIALS = Pattern.compile(
+            "(?i)(?:[?&;(]\\s*(?:user(?:name)?|[a-z]*password|passwd|pwd)\\s*=|//[^/?;]+@|jdbc:oracle:thin:[^@]+@)");
 
-    public DatabaseConnection(String connectionString, DatabaseType databaseName) {
-        this.connectionString = connectionString;
-        this.databaseType = databaseName;
-    }
-    public DatabaseConnection(){}
-    public String getConnectionString() {
-        return connectionString;
-    }
-
-    public void setConnectionString(String connectionString) {
-        this.connectionString = connectionString;
-    }
-
-    public DatabaseType getDatabaseType() {
-        return databaseType;
-    }
-
-    public void setDatabaseType(DatabaseType databaseType) {
-        this.databaseType = databaseType;
-    }
-
-    public void setHost(String host) {
-        this.host = host;
-    }
-
-    public String getHost() {
-        return host;
-    }
-
-    public void setPort(String port) { 
-        this.port = port;
-    }
-
-    public String getPort() {
-        return port;
-    }
-
-    public void setAuthenticationMode(AuthenticationMode authenticationMode) {
-        this.authenticationMode = authenticationMode;
-    }
-
-    public AuthenticationMode getAuthenticationMode() {
-        return authenticationMode;
-    }
-
-    public void setUsername(String username) {
-        this.username = username;
-    }
-
-    public String getUsername() {
-        return username;
-    }
-
-    public void setPassword(String password) {
-        this.password = password;
-    }
-
-    public String getPassword() {
-        return password;
-    }
-
-    public String getDatabaseName() {
-        return databaseName;
-    }
-
-    public void setDatabaseName(String databaseName) {
-        this.databaseName = databaseName;
-    }
-
-    public void testConnection() throws ClassNotFoundException, SQLException {
-        connectionString = buildConnectionString();
-        // Load the JDBC driver based on the database type
-            Class.forName(databaseType.getDriver());
-
-            Connection connection;
-            switch(authenticationMode) {
-                case USER:
-                    if (username == null) {
-                        throw new IllegalArgumentException("Username must be set for USER mode authentication");
-                    }
-                    connection = DriverManager.getConnection(connectionString, username, "");
-                    break;
-
-                case USER_PASSWORD:
-                    if (username == null || password == null) {
-                        throw new IllegalArgumentException("Username and password must be set for USER_PASSWORD mode authentication");
-                    }
-                    connection = DriverManager.getConnection(connectionString, username, password);
-                    break;
-
-                case OS_CREDENTIALS:
-                case NONE:
-                default:
-                    connection = DriverManager.getConnection(connectionString);
-            }
-
-            if (connection != null) {
-                connection.close();
-            }
-    }
-    public String buildConnectionString() {
-        if (databaseType == null || host == null || port == null || databaseName == null) {
-            throw new IllegalArgumentException("All parameters required for connection string are not set");
+    public String validationError() {
+        if (!type.accepts(url)) {
+            return "Enter a JDBC URL for " + type + ". For example, " + type.getExampleUrl();
         }
-        this.connectionString = String.format(databaseType.getConnectionFormat(), host, port, databaseName);
-        return connectionString;
+        if (EMBEDDED_CREDENTIALS.matcher(url).find()) {
+            return "Enter credentials in the authentication fields.";
+        }
+        if ((authentication == AuthenticationMode.USER || authentication == AuthenticationMode.USER_PASSWORD)
+                && username.isBlank()) {
+            return "Enter a database username.";
+        }
+        return null;
+    }
+
+    public Connection open(String password) throws SQLException {
+        String error = validationError();
+        if (error != null) {
+            throw new IllegalArgumentException(error);
+        }
+        if (authentication == AuthenticationMode.USER_PASSWORD && (password == null || password.isEmpty())) {
+            throw new IllegalArgumentException("Enter a database password in Settings | Tools | NullNotion.");
+        }
+        try {
+            Class.forName(type.getDriver());
+        } catch (ClassNotFoundException ex) {
+            throw new IllegalStateException("JDBC driver unavailable for " + type, ex);
+        }
+        Properties properties = new Properties();
+        if (authentication == AuthenticationMode.USER || authentication == AuthenticationMode.USER_PASSWORD) {
+            properties.setProperty("user", username);
+            properties.setProperty("password", authentication == AuthenticationMode.USER_PASSWORD ? password : "");
+        }
+        return DriverManager.getConnection(url, properties);
     }
 }

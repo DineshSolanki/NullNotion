@@ -1,6 +1,7 @@
 package com.abstractprogrammer.nullnotion.actions;
 
 import com.abstractprogrammer.nullnotion.util.AnnotationHelper;
+import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
@@ -25,6 +26,11 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public class ProcessNullNotionAction extends AnAction {
+    @Override
+    public @NotNull ActionUpdateThread getActionUpdateThread() {
+        return ActionUpdateThread.BGT;
+    }
+
     @Override
     public void update(@NotNull AnActionEvent event) {
         boolean enabled;
@@ -52,7 +58,7 @@ public class ProcessNullNotionAction extends AnAction {
             return;
         }
         if (!entities.isEmpty()) {
-            new AnnotationHelper().processAnnotations(project, entities);
+            AnnotationHelper.processAnnotations(project, entities);
         }
     }
 
