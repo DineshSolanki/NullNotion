@@ -45,44 +45,24 @@ public class DatabaseHelper {
     }
 
     public static Optional<Connection> getDatabaseDriver(Project project, DatabaseConnection databaseConnection) throws SQLException {
-        SettingsState settingsService = project.getService(SettingsState.class);
-        if (settingsService != null) {
-            try {
-                Class.forName(settingsService.databaseType.getDriver());
-            } catch (ClassNotFoundException e) {
-                return Optional.empty();
-            }
-            switch (settingsService.authenticationMode) {
-                case NONE:
-                case OS_CREDENTIALS:
-                    return Optional.of(DriverManager.getConnection(databaseConnection.getConnectionString()));
-                case USER:
-                    return Optional.of(DriverManager.getConnection(databaseConnection.getConnectionString(), settingsService.username, ""));
-                case USER_PASSWORD:
-                    return Optional.of(DriverManager.getConnection(databaseConnection.getConnectionString(), settingsService.username, settingsService.password));
-            }
+        DatabaseType databaseType = databaseConnection.getDatabaseType();
+        try {
+            Class.forName(databaseType.getDriver());
+        } catch (ClassNotFoundException e) {
+            return Optional.empty();
         }
-        else {
-            ConnectionSettings connectionSettings = project.getService(ConnectionSettings.class);
-            ConnectionSettings.State settingsState = connectionSettings.getState();
 
-            String connectionString = databaseConnection.getConnectionString();
-            DatabaseType selectedOption = databaseConnection.getDatabaseType();
-            try {
-                Class.forName(selectedOption.getDriver());
-            } catch (ClassNotFoundException e) {
-                if (settingsState != null) {
-                    settingsState.connectionString = null;
-                    settingsState.databaseName = null;
-                }
-                return Optional.empty();
-            }
-            if (settingsState != null) {
-                settingsState.connectionString = connectionString;
-                settingsState.databaseName = selectedOption.name();
-            }
-            return Optional.of(DriverManager.getConnection(connectionString));
+        String connectionString = databaseConnection.getConnectionString();
+        SettingsState settings = SettingsState.getInstance();
+        Connection connection;
+        if (settings.authenticationMode == AuthenticationMode.USER) {
+            connection = DriverManager.getConnection(connectionString, settings.username, "");
+        } else if (settings.authenticationMode == AuthenticationMode.USER_PASSWORD) {
+            connection = DriverManager.getConnection(connectionString, settings.username, settings.password);
+        } else {
+            connection = DriverManager.getConnection(connectionString);
         }
-        return Optional.empty();
+        project.getService(ConnectionSettings.class).setData(connectionString, databaseType.name());
+        return Optional.of(connection);
     }
 }

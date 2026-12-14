@@ -25,10 +25,10 @@ NullNotion is your ultimate companion in IntelliJ that automagically annotates f
 ## How to Use
 
 1. Install the NullNotion plugin from the [JetBrains Plugin Marketplace](https://plugins.jetbrains.com/plugin/20902-nullnotion).
-2. Right-click on an entity Java class annotated with `@Table`, or right-click inside the class.
+2. Select one or more Java files containing `@Entity` classes annotated with `@Table` in the Project tool window, then right-click the selection. For a single file, you can also right-click inside the editor.
 3. Choose "Process NullNotion" from the menu.
 4. On the first run of each project, you will be asked to select a database type and enter the connection string for the database.
-5. The plugin will run in the background, and you will be notified when it's completed.
+5. The plugin runs in the background and reports how many eligible files it processed.
 
 ## Benefits
 
