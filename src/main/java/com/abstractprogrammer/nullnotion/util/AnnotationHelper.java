@@ -86,7 +86,9 @@ public final class AnnotationHelper {
             }
 
             private void processFile(SmartPsiElementPointer<PsiClass> entity, Connection connection, ProgressIndicator indicator) {
-                MappedEntity mapping = ReadAction.compute(() -> readMapping(project, entity));
+                MappedEntity mapping = ReadAction.nonBlocking(() -> readMapping(project, entity))
+                        .expireWith(project)
+                        .executeSynchronously();
                 if (mapping == null) {
                     unavailable++;
                     return;

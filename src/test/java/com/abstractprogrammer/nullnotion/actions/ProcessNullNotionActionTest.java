@@ -1,11 +1,18 @@
 package com.abstractprogrammer.nullnotion.actions;
 
+import com.intellij.notification.Notification;
+import com.intellij.notification.Notifications;
 import com.intellij.openapi.actionSystem.ActionUiKind;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext;
+import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
+import com.intellij.util.concurrency.AppExecutorUtil;
+
+import java.util.concurrent.CompletableFuture;
 
 public class ProcessNullNotionActionTest extends LightJavaCodeInsightFixtureTestCase {
     private final ProcessNullNotionAction action = new ProcessNullNotionAction();
@@ -34,7 +41,34 @@ public class ProcessNullNotionActionTest extends LightJavaCodeInsightFixtureTest
         assertFalse(presentationEnabled(null));
     }
 
+    public void testSelectedEntityReachesConnectionSetupAfterBackgroundRead() {
+        VirtualFile ordinaryClass = addFile("Ordinary.java", "class Ordinary {}");
+        VirtualFile entity = addFile("StoredEntity.java", "@javax.persistence.Entity class StoredEntity {}");
+        CompletableFuture<Notification> notice = new CompletableFuture<>();
+        getProject().getMessageBus().connect(getTestRootDisposable()).subscribe(Notifications.TOPIC, new Notifications() {
+            @Override
+            public void notify(Notification notification) {
+                if ("NullNotion".equals(notification.getGroupId())) {
+                    notice.complete(notification);
+                }
+            }
+        });
+
+        action.actionPerformed(selectionEvent(null, ordinaryClass, entity));
+
+        Notification notification = PlatformTestUtil.waitForFuture(notice, 10_000);
+        assertEquals("Set up a database connection to start applying annotations.", notification.getContent());
+    }
+
     private boolean presentationEnabled(VirtualFile editorFile, VirtualFile... selectedFiles) {
+        AnActionEvent event = selectionEvent(editorFile, selectedFiles);
+        return PlatformTestUtil.waitForFuture(ReadAction.nonBlocking(() -> {
+            action.update(event);
+            return event.getPresentation().isEnabledAndVisible();
+        }).submit(AppExecutorUtil.getAppExecutorService()));
+    }
+
+    private AnActionEvent selectionEvent(VirtualFile editorFile, VirtualFile... selectedFiles) {
         var context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, getProject());
         if (editorFile != null) {
             context.add(CommonDataKeys.VIRTUAL_FILE, editorFile);
@@ -42,9 +76,7 @@ public class ProcessNullNotionActionTest extends LightJavaCodeInsightFixtureTest
         if (selectedFiles.length > 0) {
             context.add(CommonDataKeys.VIRTUAL_FILE_ARRAY, selectedFiles);
         }
-        AnActionEvent event = AnActionEvent.createEvent(action, context.build(), null, "test", ActionUiKind.NONE, null);
-        action.update(event);
-        return event.getPresentation().isEnabledAndVisible();
+        return AnActionEvent.createEvent(action, context.build(), null, "test", ActionUiKind.NONE, null);
     }
 
     private VirtualFile addFile(String name, String text) {

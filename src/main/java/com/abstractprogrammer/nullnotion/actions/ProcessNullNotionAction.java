@@ -5,6 +5,7 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
+import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.IndexNotReadyException;
@@ -16,13 +17,13 @@ import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiManager;
 import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.SmartPsiElementPointer;
+import com.intellij.util.concurrency.AppExecutorUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public class ProcessNullNotionAction extends AnAction {
@@ -33,9 +34,10 @@ public class ProcessNullNotionAction extends AnAction {
 
     @Override
     public void update(@NotNull AnActionEvent event) {
+        Project project = event.getProject();
         boolean enabled;
         try {
-            enabled = ReadAction.compute(() -> selectedEntities(event).findAny().isPresent());
+            enabled = project != null && selectedEntities(project, selectedFiles(event)).findAny().isPresent();
         } catch (IndexNotReadyException ignored) {
             enabled = false;
         }
@@ -49,29 +51,38 @@ public class ProcessNullNotionAction extends AnAction {
             return;
         }
 
-        List<SmartPsiElementPointer<PsiClass>> entities;
-        try {
-            entities = ReadAction.compute(() -> selectedEntities(event)
-                    .map(SmartPointerManager::createPointer)
-                    .collect(Collectors.toList()));
-        } catch (IndexNotReadyException ignored) {
+        VirtualFile[] files = selectedFiles(event).clone();
+        if (files.length == 0) {
             return;
         }
-        if (!entities.isEmpty()) {
-            AnnotationHelper.processAnnotations(project, entities);
-        }
+        ReadAction.<List<SmartPsiElementPointer<PsiClass>>>nonBlocking(() -> {
+                    try {
+                        return selectedEntities(project, files).map(SmartPointerManager::createPointer).toList();
+                    } catch (IndexNotReadyException ignored) {
+                        return List.of();
+                    }
+                })
+                .expireWith(project)
+                .finishOnUiThread(ModalityState.defaultModalityState(), entities -> {
+                    if (!entities.isEmpty()) {
+                        AnnotationHelper.processAnnotations(project, entities);
+                    }
+                })
+                .submit(AppExecutorUtil.getAppExecutorService());
     }
 
-    private static Stream<PsiClass> selectedEntities(AnActionEvent event) {
-        Project project = event.getProject();
-        if (project == null || DumbService.isDumb(project)) {
-            return Stream.empty();
-        }
-
+    private static VirtualFile[] selectedFiles(AnActionEvent event) {
         VirtualFile[] files = event.getData(CommonDataKeys.VIRTUAL_FILE_ARRAY);
         if (files == null || files.length == 0) {
             VirtualFile file = event.getData(CommonDataKeys.VIRTUAL_FILE);
-            files = file == null ? VirtualFile.EMPTY_ARRAY : new VirtualFile[]{file};
+            return file == null ? VirtualFile.EMPTY_ARRAY : new VirtualFile[]{file};
+        }
+        return files;
+    }
+
+    private static Stream<PsiClass> selectedEntities(Project project, VirtualFile[] files) {
+        if (DumbService.isDumb(project)) {
+            return Stream.empty();
         }
 
         PsiManager psiManager = PsiManager.getInstance(project);
