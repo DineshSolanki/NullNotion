@@ -13,6 +13,14 @@
         Project tool window and choose <b>Preview Nullability Changes</b> to review and apply the proposed edits.</p>
     ]]></description>
     <change-notes><![CDATA[
+        <h3>1.5.0</h3>
+        <ul>
+            <li>Preview nullability changes in an IntelliJ diff, review skipped fields, and apply selected files with one undo step.</li>
+            <li>Set up a database with host, port, and database fields or an advanced JDBC URL. Test the connection and check annotation-library availability in Settings.</li>
+            <li>Download the selected JDBC driver from Settings. NullNotion verifies and caches the driver and its dependencies.</li>
+            <li>Store usernames and passwords in IntelliJ Password Safe. Existing saved logins migrate when the connection is loaded.</li>
+            <li>Skip generated IDs and secondary-table joins, and optionally match implicit names using snake_case.</li>
+        </ul>
         <h3>1.4.1</h3>
         <ul>
             <li>Replaced deprecated IntelliJ read APIs with cancellable background reads for entity selection and mapping.</li>

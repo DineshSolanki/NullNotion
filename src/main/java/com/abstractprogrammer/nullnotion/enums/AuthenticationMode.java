@@ -16,6 +16,10 @@ public enum AuthenticationMode {
         return name;
     }
 
+    public boolean usesUsername() {
+        return this == USER || this == USER_PASSWORD;
+    }
+
     @Override
     public String toString() {
         return this == OS_CREDENTIALS ? "Driver-managed authentication" : name;

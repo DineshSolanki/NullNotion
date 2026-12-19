@@ -53,9 +53,15 @@ public final class SettingsComponent {
     private DatabaseConnection savedPasswordFor;
     private long draftVersion;
 
-    public SettingsComponent(Runnable testConnection, Consumer<AnnotationStyle> checkLibrary) {
+    public SettingsComponent(Runnable testConnection, Runnable downloadDriver, Consumer<AnnotationStyle> checkLibrary) {
         JButton test = new JButton("Test Connection");
         test.addActionListener(event -> testConnection.run());
+        JButton download = new JButton("Download Driver");
+        download.setToolTipText("Get the selected JDBC driver from Maven Central");
+        download.addActionListener(event -> downloadDriver.run());
+        JPanel connectionActions = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, JBUI.scale(6), 0));
+        connectionActions.add(download);
+        connectionActions.add(test);
 
         JPanel form = FormBuilder.createFormBuilder()
                 .addComponent(new TitledSeparator("Database Connection"))
@@ -69,7 +75,7 @@ public final class SettingsComponent {
                 .addLabeledComponent(usernameLabel, username)
                 .addLabeledComponent(passwordLabel, password)
                 .addComponentToRightColumn(authenticationHelp)
-                .addComponentToRightColumn(test)
+                .addComponentToRightColumn(connectionActions)
                 .addComponentToRightColumn(status)
                 .addComponent(new TitledSeparator("Annotations"), JBUI.scale(12))
                 .addLabeledComponent("Library:", annotationStyle)
@@ -210,6 +216,12 @@ public final class SettingsComponent {
         updatePasswordHint();
     }
 
+    public void restoreUsername(DatabaseConnection expected, String savedUsername) {
+        if (expected.equals(configuration().connection())) {
+            username.setText(savedUsername);
+        }
+    }
+
     public void showConnectionStatus(String message, boolean error) {
         status.setText(message == null ? "" : message);
         status.setIcon(message == null ? null : error ? AllIcons.General.Error : AllIcons.General.Information);
@@ -275,7 +287,7 @@ public final class SettingsComponent {
     }
 
     private boolean usesUsername() {
-        return mode() == AuthenticationMode.USER || mode() == AuthenticationMode.USER_PASSWORD;
+        return mode().usesUsername();
     }
 
     private static JBLabel label(String text, JComponent field) {

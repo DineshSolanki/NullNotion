@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.abstractprogrammer"
-version = "1.4.1"
+version = "1.5.0"
 
 val minimumIde = "2025.3.6.2"
 val currentIde = "2026.3"
@@ -35,10 +35,6 @@ dependencies {
         zipSigner()
     }
 
-    implementation("com.microsoft.sqlserver:mssql-jdbc:13.6.3.jre11")
-    implementation("com.mysql:mysql-connector-j:9.7.0")
-    implementation("org.postgresql:postgresql:42.7.15")
-    implementation("com.oracle.database.jdbc:ojdbc11:23.26.4.0.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.h2database:h2:2.2.224")
 }

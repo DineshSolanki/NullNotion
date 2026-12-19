@@ -6,6 +6,7 @@ import com.abstractprogrammer.nullnotion.enums.AuthenticationMode;
 import com.abstractprogrammer.nullnotion.model.DatabaseConnection;
 import com.abstractprogrammer.nullnotion.service.ConnectionSettings;
 import com.abstractprogrammer.nullnotion.service.ConnectionSettings.Configuration;
+import com.abstractprogrammer.nullnotion.service.JdbcDrivers;
 import com.abstractprogrammer.nullnotion.util.DatabaseHelper;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
@@ -23,6 +24,7 @@ import com.intellij.util.concurrency.AppExecutorUtil;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.JComponent;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Arrays;
@@ -32,7 +34,9 @@ public final class SettingsConfigurable implements Configurable {
     private final Project project;
     private final ConnectionSettings settings;
     private SettingsComponent component;
+    private Configuration savedConfiguration;
     private int libraryCheck;
+    private int credentialRead;
 
     public SettingsConfigurable(Project project) {
         this.project = project;
@@ -46,7 +50,8 @@ public final class SettingsConfigurable implements Configurable {
 
     @Override
     public JComponent createComponent() {
-        component = new SettingsComponent(this::testConnection, this::checkLibrary);
+        component = new SettingsComponent(this::testConnection, this::downloadDriver, this::checkLibrary);
+        savedConfiguration = settings.configuration();
         return component.panel();
     }
 
@@ -57,7 +62,7 @@ public final class SettingsConfigurable implements Configurable {
 
     @Override
     public boolean isModified() {
-        return !component.configuration().equals(settings.configuration()) || component.hasPasswordInput();
+        return !component.configuration().equals(savedConfiguration) || component.hasPasswordInput();
     }
 
     @Override
@@ -82,21 +87,26 @@ public final class SettingsConfigurable implements Configurable {
     @Override
     public void reset() {
         Configuration configuration = settings.configuration();
+        savedConfiguration = configuration;
         component.show(configuration);
         checkLibrary(configuration.annotationStyle());
         SettingsComponent current = component;
         DatabaseConnection connection = configuration.connection();
-        if (connection.authentication() == AuthenticationMode.USER_PASSWORD && connection.validationError() == null) {
+        int request = ++credentialRead;
+        if (connection.authentication().usesUsername() && !connection.url().isBlank()) {
             ModalityState modality = ModalityState.stateForComponent(current.panel());
             AppExecutorUtil.getAppExecutorService().execute(() -> {
-                String saved = settings.password(connection);
-                if (saved != null && !saved.isEmpty()) {
-                    ApplicationManager.getApplication().invokeLater(() -> {
-                        if (!project.isDisposed() && component == current && settings.configuration().connection().equals(connection)) {
-                            current.showSavedPassword(connection);
+                var saved = settings.read();
+                ApplicationManager.getApplication().invokeLater(() -> {
+                    if (!project.isDisposed() && component == current && request == credentialRead) {
+                        savedConfiguration = saved.configuration();
+                        DatabaseConnection restored = saved.configuration().connection();
+                        current.restoreUsername(connection, restored.username());
+                        if (saved.password() != null && !saved.password().isEmpty()) {
+                            current.showSavedPassword(restored);
                         }
-                    }, modality);
-                }
+                    }
+                }, modality);
             });
         }
     }
@@ -177,6 +187,43 @@ public final class SettingsConfigurable implements Configurable {
 
             private void showResult(String message, boolean error) {
                 if (component == current && current.draftVersion() == draft) {
+                    current.showConnectionStatus(message, error);
+                }
+            }
+        });
+    }
+
+    private void downloadDriver() {
+        SettingsComponent current = component;
+        var type = current.configuration().connection().type();
+        current.showConnectionStatus("Checking " + type + " driver…", false);
+        ProgressManager.getInstance().run(new Task.Modal(project, "Downloading " + type + " JDBC Driver", true) {
+            private String failure;
+
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
+                try {
+                    JdbcDrivers drivers = JdbcDrivers.getInstance();
+                    drivers.install(type, indicator);
+                    indicator.checkCanceled();
+                    drivers.driver(type);
+                } catch (IOException | IllegalStateException ex) {
+                    failure = "Could not install the " + type + " driver. " + ex.getMessage();
+                }
+            }
+
+            @Override
+            public void onSuccess() {
+                showStatus(failure == null ? type + " driver ready." : failure, failure != null);
+            }
+
+            @Override
+            public void onCancel() {
+                showStatus("Driver download canceled.", false);
+            }
+
+            private void showStatus(String message, boolean error) {
+                if (component == current && current.configuration().connection().type() == type) {
                     current.showConnectionStatus(message, error);
                 }
             }

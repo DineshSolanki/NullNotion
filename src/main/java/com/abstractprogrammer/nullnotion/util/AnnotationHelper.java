@@ -68,11 +68,8 @@ public final class AnnotationHelper {
     public static void processAnnotations(Project project, List<VirtualFile> files) {
         ConnectionSettings settings = ConnectionSettings.getInstance(project);
         long revision = settings.revision();
-        Configuration configuration = settings.configuration();
-        String error = configuration.connection().validationError();
-        if (error != null) {
-            notifyUser(project, configuration.connection().url().isBlank()
-                    ? "Set up a database connection to preview nullability changes." : error, NotificationType.WARNING, true);
+        if (settings.configuration().connection().url().isBlank()) {
+            notifyUser(project, "Set up a database connection to preview nullability changes.", NotificationType.WARNING, true);
             return;
         }
 
@@ -86,7 +83,9 @@ public final class AnnotationHelper {
             public void run(@NotNull ProgressIndicator indicator) {
                 indicator.setIndeterminate(true);
                 indicator.setText("Connecting to the database");
-                try (Connection connection = configuration.connection().open(settings.password(configuration.connection()))) {
+                var saved = settings.read();
+                Configuration configuration = saved.configuration();
+                try (Connection connection = configuration.connection().open(saved.password())) {
                     indicator.checkCanceled();
                     database = describeDatabase(configuration, connection);
                     Map<EntityMapping.Table, ColumnMetadata.TableColumns> tables = new HashMap<>();
